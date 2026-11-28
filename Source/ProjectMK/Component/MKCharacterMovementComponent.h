@@ -8,4 +8,7 @@ UCLASS()
 class PROJECTMK_API UMKCharacterMovementComponent : public UCharacterMovementComponent
 {
 	GENERATED_BODY()
+
+protected:
+	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
 };

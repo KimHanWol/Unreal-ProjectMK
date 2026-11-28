@@ -35,6 +35,7 @@ public:
 	TArray<FTreeSaveData> GetSaveData() const;
 	const TArray<FManagedTree>& GetTrees() const;
 private:
+	void PrepareTreePlot(int32 Column);
 	void GenerateYardScenery();
 	bool TryRestoreTreePieces(FManagedTree& Tree);
 	bool TryGrowTree(FManagedTree& Tree);
@@ -42,6 +43,7 @@ private:
 	void OnGrowthTimer();
 	TArray<FManagedTree> Trees;
 	TArray<TWeakObjectPtr<AActor>> YardScenery;
+	TArray<TWeakObjectPtr<ABlockBase>> YardBlocks;
 	TMap<int32, FName> TreeBlockKeys;
 	FTimerHandle GrowthTimer;
 };

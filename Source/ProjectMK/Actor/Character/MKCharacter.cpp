@@ -190,6 +190,8 @@ void AMKCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		PlayerInputComponent->BindAction<FQuickSlotInputDelegate>(QuickSlotActionName, IE_Pressed, this, &AMKCharacter::OnQuickSlot, SlotIndex);
 	}
 
+	PlayerInputComponent->BindKey(EKeys::S, IE_Pressed, this, &AMKCharacter::OnDropThroughPlatform);
+	PlayerInputComponent->BindKey(EKeys::Down, IE_Pressed, this, &AMKCharacter::OnDropThroughPlatform);
 	PlayerInputComponent->BindAxis("MoveRight", this, &AMKCharacter::OnMoveRight);
 	PlayerInputComponent->BindAxis("LookRight", this, &AMKCharacter::OnLookRight);
 	PlayerInputComponent->BindAxis("LookUp", this, &AMKCharacter::OnLookUp);
@@ -200,7 +202,6 @@ void AMKCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	UpdateOxygen();
-	UpdateSupportPlatforms();
 	UpdateGroundTraction();
 	UpdateInteractionPrompt();
 
@@ -500,6 +501,22 @@ const UPaperSprite* AMKCharacter::GetPortraitSprite() const
 	return GetCurrentBaseFrameSprite();
 }
 
+void AMKCharacter::UpdateSupportPlatforms()
+{
+	const float Feet = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (GetWorld()->GetTimeSeconds() >= DropThroughUntil) { DroppedPlatforms.Reset(); }
+	const FVector2D Cell = UMKBlueprintFunctionLibrary::ConvertWorldPositionToBlockPosition(GetActorLocation());
+	ULevelManagerSubsystem* Level = GetWorld()->GetSubsystem<ULevelManagerSubsystem>();
+	for (int32 X = -1; X <= 1; ++X)
+	{
+		if (ABlockBase* Deck = Level->GetSurfacePlatformAtColumn(FMath::FloorToInt(Cell.X)+X)) { Deck->UpdateSupportTopCollision(Feet,DroppedPlatforms.Contains(Deck) && GetWorld()->GetTimeSeconds()<DropThroughUntil); }
+		for (int32 Y = -2; Y <= 2; ++Y)
+		{
+			if (ABlockBase* Block = Level->GetBlockAtPosition(Cell + FVector2D(X, Y))) { Block->UpdateSupportTopCollision(Feet, DroppedPlatforms.Contains(Block) && GetWorld()->GetTimeSeconds() < DropThroughUntil); }
+		}
+	}
+}
+
 void AMKCharacter::GiveAbilities()
 {
 	if (::IsValid(AbilitySystemComponent) == false)
@@ -758,17 +775,6 @@ void AMKCharacter::UpdateGroundTraction()
 		Movement->bUseSeparateBrakingFriction = bSavedSeparateBrakingFriction;
 	}
 	bUsingIceTraction = bOnIce;
-}
-
-void AMKCharacter::UpdateSupportPlatforms()
-{
-	const float Feet = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FVector2D Cell = UMKBlueprintFunctionLibrary::ConvertWorldPositionToBlockPosition(GetActorLocation());
-	ULevelManagerSubsystem* Level = GetWorld()->GetSubsystem<ULevelManagerSubsystem>();
-	for (int32 X = -1; X <= 1; ++X) { for (int32 Y = -2; Y <= 2; ++Y)
-	{
-		if (ABlockBase* Block = Level->GetBlockAtPosition(Cell + FVector2D(X, Y))) { Block->UpdateSupportTopCollision(Feet, false); }
-	} }
 }
 
 void AMKCharacter::UpdateFlyingVerticalVelocity() const
@@ -1242,6 +1248,34 @@ void AMKCharacter::OnQuickSlot(int32 SlotIndex)
 void AMKCharacter::OnDrillWheel(float Value)
 {
 	if (FMath::Abs(Value) > KINDA_SMALL_NUMBER) { AdjustDrillReach(Value > 0.f ? 1 : -1); }
+}
+
+void AMKCharacter::OnDropThroughPlatform()
+{
+	if (bIsMenuInputBlocked || GetCharacterMovement()->IsMovingOnGround() == false) { return; }
+	ABlockBase* Floor = Cast<ABlockBase>(GetCharacterMovement()->CurrentFloor.HitResult.GetActor());
+	if (Floor == nullptr || Floor->IsClimbableSupport() == false) { return; }
+	const float Surface = Floor->GetSupportSurfaceZ();
+	const float Feet = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector2D Cell = UMKBlueprintFunctionLibrary::ConvertWorldPositionToBlockPosition(GetActorLocation());
+	DroppedPlatforms.Reset();
+	ULevelManagerSubsystem* Level = GetWorld()->GetSubsystem<ULevelManagerSubsystem>();
+	for (int32 X=-1;X<=1;++X) { for (int32 Y=-2;Y<=2;++Y)
+	{
+		ABlockBase* Block = Level->GetBlockAtPosition(Cell + FVector2D(X,Y));
+		if (Block != nullptr && Block->IsClimbableSupport() && FMath::IsNearlyEqual(Block->GetSupportSurfaceZ(),Surface,0.5f))
+		{
+			DroppedPlatforms.Add(Block); Block->UpdateSupportTopCollision(Feet,true);
+		}
+	} }
+	for (int32 X=-1;X<=1;++X)
+	{
+		ABlockBase* Deck = Level->GetSurfacePlatformAtColumn(FMath::FloorToInt(Cell.X)+X);
+		if (Deck != nullptr && FMath::IsNearlyEqual(Deck->GetSupportSurfaceZ(),Surface,0.5f)) { DroppedPlatforms.Add(Deck); Deck->UpdateSupportTopCollision(Feet,true); }
+	}
+	DropThroughUntil = GetWorld()->GetTimeSeconds() + 0.35f;
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	GetCharacterMovement()->Velocity.Z = FMath::Min(GetCharacterMovement()->Velocity.Z,-20.f);
 }
 
 void AMKCharacter::OnItemCollectRangeChanged(const FOnAttributeChangeData& Data)

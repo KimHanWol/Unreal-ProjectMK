@@ -165,6 +165,8 @@ public:
 	bool TryPlaceStorageChest(FName ItemKey, const FVector& WorldLocation);
 	AStorageChestActor* SpawnMountedStorageChest(FName ItemKey, AMineCartActor* Cart);
 	FVector PrepareFacilitySite(int32 Column, int32 HalfWidth, int32 Height, int32 Depth);
+	void PrepareSurfacePlatform(const FIntPoint& Floor, int32 HalfWidth);
+	ABlockBase* GetSurfacePlatformAtColumn(int32 Column) const;
 	void AttachStorageChestBlock(AStorageChestActor* Chest);
 	void ReleaseStorageChestBlock(ABlockBase* Block);
 	void MarkStorageChestRemoved(FGuid Id);
@@ -184,7 +186,6 @@ private:
 	void GenerateMineDecorations(const FMineableLevelGenerationSettings& Settings);
 	void GenerateBuriedChests(const FMineableLevelGenerationSettings& Settings);
 	AStorageChestActor* SpawnStorageChest(const FStorageChestSaveData& Data);
-	void ProtectSurfaceFoundation(const FIntPoint& Floor, int32 HalfWidth);
 	void GenerateOreVeins(const FMineableLevelGenerationSettings& Settings, const TMap<FIntPoint, int32>& Tiles, const TSet<FIntPoint>& Reserved, TMap<FIntPoint, TPair<FName, int32>>& Rewards);
 	void UpdateBlockVisibility();
 	void ClearGeneratedBlocks();
@@ -245,6 +246,7 @@ private:
 	TMap<FIntPoint, int32> BoundaryTerrainLayout;
 	TMap<FIntPoint, int32> BaseTerrainLayout;
 	TMap<int32, int32> SurfaceRows;
+	TMap<int32, TWeakObjectPtr<ABlockBase>> SurfacePlatforms;
 	TMap<FIntPoint, TWeakObjectPtr<class APaperSpriteActor>> MineDecorationActors;
 	int32 ProtectedSpawnColumn = 0;
 	TArray<TWeakObjectPtr<AStorageChestActor>> StorageChests;

@@ -2120,18 +2120,15 @@ void ULevelManagerSubsystem::BuildTerrainLayout(UDataManager* DataManager, const
 				if (Sample <= FMath::SmoothStep(0.f, 1.f, Alpha)) { TileIndex = DataManager->GetBlockDataTableRow(Layer.BlockKey)->TileIndex; }
 			}
 			const int32 Offset = X - Settings.StartColumn;
-			const bool bInYard = bHasYard && Offset >= Forestry.YardStartColumn && Offset <= Forestry.YardEndColumn;
-			bool bYardFoundation = bInYard && Y == GetSurfaceRow(X) && FMath::Abs(Offset - (Forestry.YardEndColumn - 7)) <= 3;
-			for (int32 TreeColumn : Forestry.Columns) { bYardFoundation |= bInYard && Y == GetSurfaceRow(X) && (FMath::Abs(Offset - TreeColumn) <= 2 || FMath::Abs(Offset - (TreeColumn - 4)) <= 1); }
-			bYardFoundation |= bInYard && Y == GetSurfaceRow(X) && FMath::Abs(Offset - (Forestry.YardEndColumn - 1)) <= 1;
-			const bool bRaisedFoundation = Foundation != nullptr && (bYardFoundation || (bInYard == false && GetSurfaceRow(X) < Surface && Y <= Surface + 1));
+			const bool bRockOutcrop = Settings.SurfaceRises.ContainsByPredicate([&](const FMineSurfaceRise& Rise) { return Rise.bRockOutcrop && Offset >= Rise.StartColumnOffset && Offset < Rise.StartColumnOffset + Rise.WidthInBlocks; });
+			const bool bRaisedFoundation = Foundation != nullptr && bRockOutcrop && GetSurfaceRow(X) < Surface && Y <= Surface + 1;
 			BaseTerrainLayout.Add(Cell, bRaisedFoundation ? Foundation->TileIndex : (Y == GetSurfaceRow(X) && Grass != nullptr ? Grass->TileIndex : TileIndex));
 		}
 	}
 	if (Shop != nullptr)
 	{
 		const int32 Column = FMath::Clamp(Settings.ShopColumn, Settings.StartColumn + 4, Settings.StartColumn + Width - 5);
-		BoundaryTerrainLayout.Add(FIntPoint(Column, Surface - 1), Shop->TileIndex);
+		BoundaryTerrainLayout.Add(FIntPoint(Column, GetSurfaceRow(Column) - 2), Shop->TileIndex);
 	}
 }
 
@@ -2203,8 +2200,8 @@ void ULevelManagerSubsystem::GenerateMineDecorations(const FMineableLevelGenerat
 		{
 			if (FMath::Abs(Existing.Key.X - Floor.X) < 3 && FMath::Abs(Existing.Key.Y - Floor.Y) < 3) { return false; }
 		}
-		ProtectSurfaceFoundation(Floor, HalfWidth);
-		Ground = GetBlockAtPosition(FVector2D(Floor));
+		if (Kind != TEXT("SupplyCrates")) { PrepareSurfacePlatform(Floor, HalfWidth); }
+		Ground = Kind != TEXT("SupplyCrates") && Floor.Y <= UDataManager::Get(this)->GetGameSettingDataAsset()->SurfaceBlockPositionY ? GetSurfacePlatformAtColumn(Floor.X) : GetBlockAtPosition(FVector2D(Floor));
 		if (Ground == nullptr) { return false; }
 		if (Kind == TEXT("SupplyCrates"))
 		{
@@ -2233,7 +2230,8 @@ void ULevelManagerSubsystem::GenerateMineDecorations(const FMineableLevelGenerat
 	};
 	const int32 End = Settings.StartColumn + FMath::Clamp(Settings.WidthInBlocks, 16, 512);
 	const int32 ShopColumn = FMath::Clamp(Settings.ShopColumn, Settings.StartColumn + 4, End - 5);
-	ProtectSurfaceFoundation(FIntPoint(ShopColumn, GetSurfaceRow(ShopColumn)), 3);
+	PrepareSurfacePlatform(FIntPoint(ShopColumn, GetSurfaceRow(ShopColumn)), FMath::CeilToInt(UDataManager::Get(this)->GetGameSettingDataAsset()->TownFacilities.ShopWidthInBlocks * 0.5f));
+	for (TActorIterator<AShopActor> It(GetWorld()); It; ++It) { if (It->GetOwner() != nullptr) { It->InitializeShop(FIntPoint(16,16)); } }
 	for (const auto& Feature : { TPair<FName, int32>(TEXT("LanternPost"), ProtectedSpawnColumn - 3),
 		TPair<FName, int32>(TEXT("Minecart"), ProtectedSpawnColumn + 4), TPair<FName, int32>(TEXT("SupplyCrates"), ShopColumn + 6),
 		TPair<FName, int32>(TEXT("MineEntrance"), ProtectedSpawnColumn - 8) })
@@ -2353,24 +2351,6 @@ AStorageChestActor* ULevelManagerSubsystem::SpawnStorageChest(const FStorageChes
 	return Chest;
 }
 
-void ULevelManagerSubsystem::ProtectSurfaceFoundation(const FIntPoint& Floor, int32 HalfWidth)
-{
-	UDataManager* Data = UDataManager::Get(this);
-	const int32 Surface = Data->GetGameSettingDataAsset()->SurfaceBlockPositionY;
-	const auto* Row = Data->GetBlockDataTableRow(TEXT("SurfaceFoundation"));
-	if (Floor.Y > Surface || Row == nullptr) { return; }
-	for (int32 X = Floor.X - HalfWidth; X <= Floor.X + HalfWidth; ++X)
-	{
-		const int32 Y = Floor.Y;
-		ABlockBase* Existing = GetBlockAtPosition(FVector2D(X, Y));
-		if (Existing == nullptr || Existing->GetTileIndex() == Row->TileIndex) { continue; }
-		Existing->Destroy();
-		BlockList.Remove(Existing);
-		BlockActorMap.Remove(FVector2D(X, Y));
-		SpawnTileActor(FIntPoint(X, Y), Row->TileIndex, Data->GetBlueprintClass(EBlueprintClassType::BlockBase));
-	}
-}
-
 void ULevelManagerSubsystem::GenerateOreVeins(const FMineableLevelGenerationSettings& Settings, const TMap<FIntPoint, int32>& Tiles, const TSet<FIntPoint>& Reserved, TMap<FIntPoint, TPair<FName, int32>>& Rewards)
 {
 	GeneratedOreVeins.Reset();
@@ -2481,6 +2461,8 @@ void ULevelManagerSubsystem::ClearGeneratedBlocks()
 	DestroyedStorageChestIds.Reset();
 	for (const auto& Decoration : MineDecorationActors) { if (Decoration.Value.IsValid()) { Decoration.Value->Destroy(); } }
 	MineDecorationActors.Reset();
+	for (const auto& Platform : SurfacePlatforms) { if (Platform.Value.IsValid()) { Platform.Value->Destroy(); } }
+	SurfacePlatforms.Reset();
 	for (const TWeakObjectPtr<AWorkbenchActor>& Bench : PlacedWorkbenches) { if (Bench.IsValid()) { Bench->Destroy(); } }
 	PlacedWorkbenches.Reset();
 	for (const TWeakObjectPtr<AMKMonster>& Monster : GeneratedMonsters) { if (Monster.IsValid()) { Monster->Destroy(); } }
@@ -3192,7 +3174,7 @@ void ULevelManagerSubsystem::UpdateTerrainEdges(ABlockBase* Block, const TMap<FI
 		{
 			Neighbor = GetBlockAtPosition(UMKBlueprintFunctionLibrary::ConvertWorldPositionToBlockPosition(NeighborLocation));
 		}
-		const bool bConnected = ::IsValid(Neighbor) && Neighbor->UsesTerrainEdges() &&
+		const bool bConnected = ::IsValid(Neighbor) && (Neighbor->UsesTerrainEdges() || (Index==3 && Neighbor->IsSupportAnchor())) &&
 			FMath::Abs(Neighbor->GetActorLocation().X - NeighborLocation.X) < 0.5f &&
 			FMath::Abs(Neighbor->GetActorLocation().Z - NeighborLocation.Z) < 0.5f;
 		Neighbors.Add(bConnected ? Neighbor : nullptr);
@@ -3785,18 +3767,56 @@ AStorageChestActor* ULevelManagerSubsystem::SpawnMountedStorageChest(FName ItemK
 FVector ULevelManagerSubsystem::PrepareFacilitySite(int32 Column, int32 HalfWidth, int32 Height, int32 Depth)
 {
 	UDataManager* Data = UDataManager::Get(this);
-	const int32 Floor = Depth > 0 ? Data->GetGameSettingDataAsset()->SurfaceBlockPositionY + Depth + 1 : GetSurfaceRow(Column);
-	for (int32 X = Column - HalfWidth - 1; X <= Column + HalfWidth + 1; ++X)
+	const auto* Settings = Data->GetGameSettingDataAsset();
+	const int32 Floor = Depth > 0 ? Settings->SurfaceBlockPositionY + Depth + 1 : GetSurfaceRow(Column);
+	for (int32 X = Column - HalfWidth; X <= Column + HalfWidth; ++X)
 	{
-		for (int32 Y = Floor - Height; Y <= Floor; ++Y)
+		const int32 PreviousFloor = GetSurfaceRow(X);
+		const bool bRock = Depth > 0 || (Floor < Settings->SurfaceBlockPositionY && Settings->MineableLevelGeneration.SurfaceRises.ContainsByPredicate([&](const auto& Rise) { const int32 Offset=X-Settings->MineableLevelGeneration.StartColumn; return Rise.bRockOutcrop && Offset>=Rise.StartColumnOffset && Offset<Rise.StartColumnOffset+Rise.WidthInBlocks; }));
+		for (int32 Y = FMath::Min(Floor-Height-1,PreviousFloor); Y <= FMath::Max(Floor,PreviousFloor); ++Y)
 		{
-			if (Depth <= 0 && Y < Floor) { continue; }
-			ABlockBase* Existing = GetBlockAtPosition(FVector2D(X, Y));
-			if (Existing != nullptr) { Existing->SetItemDropEnabled(false); Existing->Destroy(); BlockList.Remove(Existing); BlockActorMap.Remove(FVector2D(X, Y)); }
-			if (Y == Floor) { SpawnTileActor(FIntPoint(X, Y), Data->GetBlockDataTableRow(TEXT("SurfaceFoundation"))->TileIndex, Data->GetBlueprintClass(EBlueprintClassType::BlockBase)); }
+			ABlockBase* Existing = GetBlockAtPosition(FVector2D(X,Y));
+			if (Existing != nullptr) { Existing->SetItemDropEnabled(false); Existing->Destroy(); BlockList.Remove(Existing); BlockActorMap.Remove(FVector2D(X,Y)); }
+			if (Y >= Floor)
+			{
+				const FName Key = Y == Floor ? (bRock ? FName(TEXT("SurfaceFoundation")) : Settings->MineableLevelGeneration.SurfaceBlockKey) : FName(TEXT("Dirt"));
+				SpawnTileActor(FIntPoint(X,Y),Data->GetBlockDataTableRow(Key)->TileIndex,Data->GetBlueprintClass(EBlueprintClassType::BlockBase));
+			}
 		}
+		if (Depth == 0) { SurfaceRows.Add(X,Floor); }
 	}
-	return FVector((Column + 0.5f) * BLOCK_SIZE, -20.f, -Floor * BLOCK_SIZE);
+	if (Depth == 0) { PrepareSurfacePlatform(FIntPoint(Column,Floor),HalfWidth); }
+	return FVector((Column+0.5f)*BLOCK_SIZE,-20.f,-Floor*BLOCK_SIZE);
+}
+
+void ULevelManagerSubsystem::PrepareSurfacePlatform(const FIntPoint& Floor, int32 HalfWidth)
+{
+	UDataManager* Data = UDataManager::Get(this);
+	if (Floor.Y > Data->GetGameSettingDataAsset()->SurfaceBlockPositionY) { return; }
+	for (int32 X=Floor.X-HalfWidth;X<=Floor.X+HalfWidth;++X)
+	{
+		const FName Key = HalfWidth == 0 ? TEXT("FacilityDeckSingle") : (X==Floor.X-HalfWidth ? TEXT("FacilityDeckLeft") : (X==Floor.X+HalfWidth ? TEXT("FacilityDeckRight") : TEXT("FacilityDeck")));
+		const auto* Row = Data->GetBlockDataTableRow(Key);
+		if (Row == nullptr) { continue; }
+		ABlockBase* Existing = GetSurfacePlatformAtColumn(X);
+		if (Existing != nullptr && FMath::IsNearlyEqual(Existing->GetSupportSurfaceZ(),-Floor.Y*BLOCK_SIZE)) { continue; }
+		if (Existing != nullptr) { Existing->Destroy(); }
+		const FVector Center((X+0.5f)*BLOCK_SIZE,-20.f,-(Floor.Y+0.5f)*BLOCK_SIZE);
+		FActorSpawnParameters Parameters;
+		Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ABlockBase* Platform = GetWorld()->SpawnActor<ABlockBase>(Data->GetBlueprintClass(EBlueprintClassType::BlockBase),Center,FRotator::ZeroRotator,Parameters);
+		if (Platform == nullptr) { continue; }
+		FBlockTileData Tile;
+		Tile.TileSetIndex=Row->TileIndex; Tile.TileSize=FIntPoint(16,16); Tile.WorldLocation=Center;
+		Platform->InitializeBlock(Tile);
+		SurfacePlatforms.Add(X,Platform);
+	}
+}
+
+ABlockBase* ULevelManagerSubsystem::GetSurfacePlatformAtColumn(int32 Column) const
+{
+	const auto* Platform = SurfacePlatforms.Find(Column);
+	return Platform != nullptr ? Platform->Get() : nullptr;
 }
 
 void ULevelManagerSubsystem::AttachStorageChestBlock(AStorageChestActor* Chest)

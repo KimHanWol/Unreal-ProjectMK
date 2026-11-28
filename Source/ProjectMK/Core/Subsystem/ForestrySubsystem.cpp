@@ -40,6 +40,7 @@ void UForestrySubsystem::GenerateTrees()
 		if (Offset < Settings->Forestry.YardStartColumn + 3 || Offset > Settings->Forestry.YardEndColumn - 9 || Offset >= Settings->MineableLevelGeneration.WidthInBlocks - 3) { continue; }
 		FManagedTree& Tree = Trees.AddDefaulted_GetRef();
 		Tree.Column = Settings->MineableLevelGeneration.StartColumn + Offset;
+		PrepareTreePlot(Tree.Column);
 		TryGrowTree(Tree);
 	}
 	GenerateYardScenery();
@@ -53,6 +54,8 @@ void UForestrySubsystem::ClearTrees()
 	Trees.Reset();
 	for (const auto& Actor : YardScenery) { if (Actor.IsValid()) { Actor->Destroy(); } }
 	YardScenery.Reset();
+	for (const auto& Block : YardBlocks) { if (Block.IsValid()) { Block->SetItemDropEnabled(false); Block->Destroy(); } }
+	YardBlocks.Reset();
 }
 
 void UForestrySubsystem::RestoreTrees(const TArray<FTreeSaveData>& Saved)
@@ -70,10 +73,12 @@ void UForestrySubsystem::RestoreTrees(const TArray<FTreeSaveData>& Saved)
 		{
 			// Version 1 saves used road plots 14/22/30. Preserve their partial harvest on the new left-hand plots.
 			const TArray<int32> LegacyColumns = {14,22,30};
-			const int32 Index = LegacyColumns.IndexOfByKey(PreviousOffset);
+			const TArray<int32> PreviousColumns = {5,13,21};
+			const int32 Index = PreviousColumns.Contains(PreviousOffset) ? PreviousColumns.IndexOfByKey(PreviousOffset) : LegacyColumns.IndexOfByKey(PreviousOffset);
 			if (Settings->Forestry.Columns.IsValidIndex(Index) == false) { continue; }
 			Column = Settings->MineableLevelGeneration.StartColumn + Settings->Forestry.Columns[Index];
 		}
+		PrepareTreePlot(Column);
 		FManagedTree& Tree = Trees.AddDefaulted_GetRef(); Tree.Column = Column; Tree.RegrowAt = Record.RegrowAt;
 		Tree.GrowthStage = Record.GrowthStage > 0 ? Record.GrowthStage : (Record.Pieces.IsEmpty() ? 0 : 4);
 		Tree.ExpectedPieceCount = Record.ExpectedPieceCount > 0 ? Record.ExpectedPieceCount : Record.Pieces.Num();
@@ -81,7 +86,7 @@ void UForestrySubsystem::RestoreTrees(const TArray<FTreeSaveData>& Saved)
 		// Earlier migration inferred stage 4 from untracked short trees and froze their current count as the expected count.
 		const bool bMisclassifiedMature = Tree.GrowthStage == 4 && (Tree.ExpectedPieceCount == 10 || Tree.ExpectedPieceCount == 15) && Tree.ExpectedPieceCount == Record.Pieces.Num();
 		if (bMisclassifiedMature) { Tree.GrowthStage = 3; Tree.bHarvested = false; Tree.RegrowAt = 0; }
-		const int32 GroundRow = Level->GetSurfaceRow(Tree.Column);
+		const int32 GroundRow = Level->GetSurfaceRow(Tree.Column) - 1;
 		int32 SavedGroundRow = Record.GroundRow;
 		if (SavedGroundRow == INDEX_NONE)
 		{
@@ -105,7 +110,7 @@ void UForestrySubsystem::RestoreTrees(const TArray<FTreeSaveData>& Saved)
 			{
 				const FVector2D Cell = UMKBlueprintFunctionLibrary::ConvertWorldPositionToBlockPosition(Location);
 				const int32 X = FMath::RoundToInt(Cell.X) - Tree.Column + 2;
-				const int32 Y = 5 - (Level->GetSurfaceRow(Tree.Column) - FMath::RoundToInt(Cell.Y));
+				const int32 Y = 5 - (GroundRow - FMath::RoundToInt(Cell.Y));
 				if (X >= 0 && X < 5 && Y >= 0 && Y < 3) { Key = FName(*FString::Printf(TEXT("TreeLeaves_%d_%d"), X, Y)); }
 			}
 			const auto* Row = UDataManager::Get(this)->GetBlockDataTableRow(Key);
@@ -175,7 +180,7 @@ TArray<FTreeSaveData> UForestrySubsystem::GetSaveData() const
 	TArray<FTreeSaveData> Saved;
 	for (const auto& Tree : Trees)
 	{
-		FTreeSaveData& Record = Saved.AddDefaulted_GetRef(); Record.Column = Tree.Column; Record.GroundRow = GetWorld()->GetSubsystem<ULevelManagerSubsystem>()->GetSurfaceRow(Tree.Column); Record.RegrowAt = Tree.RegrowAt;
+		FTreeSaveData& Record = Saved.AddDefaulted_GetRef(); Record.Column = Tree.Column; Record.GroundRow = GetWorld()->GetSubsystem<ULevelManagerSubsystem>()->GetSurfaceRow(Tree.Column) - 1; Record.RegrowAt = Tree.RegrowAt;
 		Record.GrowthStage = Tree.GrowthStage; Record.ExpectedPieceCount = Tree.ExpectedPieceCount; Record.bHarvested = Tree.bHarvested;
 		for (const auto& Block : Tree.Pieces)
 		{
@@ -191,6 +196,18 @@ TArray<FTreeSaveData> UForestrySubsystem::GetSaveData() const
 }
 
 const TArray<FManagedTree>& UForestrySubsystem::GetTrees() const { return Trees; }
+
+void UForestrySubsystem::PrepareTreePlot(int32 Column)
+{
+	ULevelManagerSubsystem* Level = GetWorld()->GetSubsystem<ULevelManagerSubsystem>();
+	const int32 Row = Level->GetSurfaceRow(Column)-1;
+	for (int32 Offset=-1;Offset<=1;++Offset)
+	{
+		const FVector Location((Column+Offset+0.5f)*16.f,-20.f,-(Row+0.5f)*16.f);
+		const FName Key = Offset == 0 ? TEXT("TreePlanter") : TEXT("LumberyardSupport");
+		if (Level->TryPlaceBlock(Key,Location)) { YardBlocks.Add(Level->GetBlockAtWorldLocation(Location)); }
+	}
+}
 
 void UForestrySubsystem::GenerateYardScenery()
 {
@@ -212,9 +229,15 @@ void UForestrySubsystem::GenerateYardScenery()
 
 		YardScenery.Add(Actor); return Actor;
 	};
-	Place(TEXT("LumberyardEnclosure"),Settings->Forestry.YardStartColumn+13.f,-10.f,0.f);
-	Place(TEXT("Lumberyard"),Settings->Forestry.YardEndColumn-7.f,-52.f,-1.f);
+	Place(TEXT("LumberyardEnclosure"),Settings->Forestry.YardStartColumn+11.5f,-10.f,0.f);
+	const int32 ShedColumn = Settings->MineableLevelGeneration.StartColumn + Settings->Forestry.YardEndColumn - 7;
+	Level->PrepareSurfacePlatform(FIntPoint(ShedColumn,Level->GetSurfaceRow(ShedColumn)),4);
+	Place(TEXT("Lumberyard"),Settings->Forestry.YardEndColumn-7.f,-52.f,0.f);
+	const int32 LeftLampColumn = Settings->MineableLevelGeneration.StartColumn+Settings->Forestry.YardStartColumn+1;
+	Level->PrepareSurfacePlatform(FIntPoint(LeftLampColumn,Level->GetSurfaceRow(LeftLampColumn)),0);
 	Place(TEXT("LanternPost"),Settings->Forestry.YardStartColumn+1.f,-52.f,0.f);
+	const int32 RightLampColumn = Settings->MineableLevelGeneration.StartColumn+Settings->Forestry.YardEndColumn-1;
+	Level->PrepareSurfacePlatform(FIntPoint(RightLampColumn,Level->GetSurfaceRow(RightLampColumn)),0);
 	Place(TEXT("LanternPost"),Settings->Forestry.YardEndColumn-1.f,-52.f,0.f);
 	for (int32 Index = 0; Index < Trees.Num(); ++Index)
 	{
@@ -246,7 +269,7 @@ bool UForestrySubsystem::TryRestoreTreePieces(FManagedTree& Tree)
 bool UForestrySubsystem::TryGrowTree(FManagedTree& Tree)
 {
 	ULevelManagerSubsystem* Level = GetWorld()->GetSubsystem<ULevelManagerSubsystem>();
-	const int32 GroundRow = Level->GetSurfaceRow(Tree.Column);
+	const int32 GroundRow = Level->GetSurfaceRow(Tree.Column) - 1;
 	ABlockBase* Ground = Level->GetBlockAtPosition(FVector2D(Tree.Column, GroundRow));
 	if (Ground == nullptr || Ground->IsBreaking() || Ground->IsFalling()) { return false; }
 	const int32 Stage = FMath::Clamp(Tree.GrowthStage + 1, 1, 4);

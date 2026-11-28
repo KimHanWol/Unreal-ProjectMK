@@ -237,6 +237,8 @@ void ABlockBase::InitializeBlock(FBlockTileData InBlockTileData)
 	}
 
 	CachedRecoveryItemKey = BlockDataTableRow->RecoveryItemKey;
+	bHasSupportPlatform = BlockDataTableRow->bIsOneWayPlatform || CachedRecoveryItemKey == TEXT("SupportBeam");
+	SupportSurfaceHeight = BlockDataTableRow->PlatformHeight;
 	MaxDurability = BlockDataTableRow->BlockDurability;
 	bUseTerrainEdges = BlockDataTableRow->bUseTerrainEdges && BlockDataTableRow->bNeedTobeHide == false;
 	TerrainBlendPriority = BlockDataTableRow->TerrainBlendPriority;
@@ -321,15 +323,16 @@ void ABlockBase::InitializeBlock(FBlockTileData InBlockTileData)
 			BoxCollision->SetCollisionProfileName(TEXT("NoCollision"));
 		}
 
-		if (BlockDataTableRow->RecoveryItemKey == TEXT("SupportBeam"))
+		if (bHasSupportPlatform)
 		{
 			if (SupportTopCollision == nullptr)
 			{
 				SupportTopCollision = NewObject<UBoxComponent>(this, TEXT("SupportTopCollision"));
 				SupportTopCollision->SetupAttachment(RootComponent);
 				SupportTopCollision->SetBoxExtent(FVector(8.f, 10.f, 0.5f));
-				SupportTopCollision->SetRelativeLocation(FVector(0.f, 0.f, 7.5f));
+				SupportTopCollision->SetRelativeLocation(FVector(0.f, 0.f, SupportSurfaceHeight - BlockTileData.TileSize.Y * 0.5f - 0.5f));
 				SupportTopCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
+				SupportTopCollision->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
 				SupportTopCollision->RegisterComponent();
 			}
 			PaperSpriteComponent->SetRelativeLocation(FVector(0.f, -26.f, 0.f));
@@ -430,7 +433,7 @@ void ABlockBase::UpdateTerrainNeighbors(const TArray<ABlockBase*>& Neighbors)
 	{
 		ABlockBase* Neighbor = Neighbors.IsValidIndex(Index) ? Neighbors[Index] : nullptr;
 		TerrainNeighborTextures[Index] = nullptr;
-		if (::IsValid(Neighbor) == false || Neighbor->UsesTerrainEdges() == false)
+		if (::IsValid(Neighbor) == false || (Neighbor->UsesTerrainEdges() == false && (Index != 3 || Neighbor->IsSupportAnchor() == false)))
 		{
 			ExposedEdges |= 1 << Index;
 		}
@@ -658,12 +661,14 @@ bool ABlockBase::IsSupportAnchor()
 	return BlockDataTableRow != nullptr && BlockDataTableRow->bIsSupportAnchor && bIsMineableState;
 }
 
-bool ABlockBase::IsClimbableSupport() const { return GetRecoveryItemKey() == TEXT("SupportBeam") && bIsDestroying == false && bIsMineableState; }
+bool ABlockBase::IsClimbableSupport() const { return bHasSupportPlatform && bIsDestroying == false && bIsMineableState; }
 
-void ABlockBase::UpdateSupportTopCollision(float FeetHeight, bool bClimbing)
+float ABlockBase::GetSupportSurfaceZ() const { return GetActorLocation().Z + SupportSurfaceHeight - BlockTileData.TileSize.Y * 0.5f; }
+
+void ABlockBase::UpdateSupportTopCollision(float FeetHeight, bool bDroppingThrough)
 {
 	if (IsClimbableSupport() == false || SupportTopCollision == nullptr) { return; }
-	const bool bStandable = bClimbing == false && FeetHeight >= GetActorLocation().Z + 7.5f;
+	const bool bStandable = bDroppingThrough == false && FeetHeight >= GetSupportSurfaceZ() - 0.6f;
 	SupportTopCollision->SetCollisionResponseToChannel(ECC_Pawn, bStandable ? ECR_Block : ECR_Ignore);
 }
 

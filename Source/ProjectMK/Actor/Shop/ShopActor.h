@@ -42,9 +42,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UPaperSpriteComponent> ShopSprite;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Shop", meta = (ClampMin = "1.0"))
-	float VisualSizeInTiles = 6.f;
-
 	/** 캐릭터와 상점 중심 사이의 최대 상호작용 거리 */
 	UPROPERTY(EditDefaultsOnly, Category = "Shop", meta = (ClampMin = "0.0"))
 	float InteractRange = 80.f;

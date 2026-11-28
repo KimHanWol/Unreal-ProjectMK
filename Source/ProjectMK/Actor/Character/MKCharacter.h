@@ -68,6 +68,7 @@ public:
 	UConsumableComponent* GetConsumableComponent() const;
 	UCraftingComponent* GetCraftingComponent() const;
 	const UPaperSprite* GetPortraitSprite() const;
+	void UpdateSupportPlatforms();
 
 private:
 	void GiveAbilities();
@@ -84,7 +85,6 @@ private:
 
 	void UpdateHorizontalMovement();
 	void UpdateGroundTraction();
-	void UpdateSupportPlatforms();
 	void UpdateFlyingVerticalVelocity() const;
 
 	void Apply2DCameraOverrides();
@@ -122,6 +122,7 @@ private:
 	void OnFinishInteract();
 	void OnQuickSlot(int32 SlotIndex);
 	void OnDrillWheel(float Value);
+	void OnDropThroughPlatform();
 
 	void OnItemCollectRangeChanged(const FOnAttributeChangeData& Data);
 	void OnInventoryChanged();
@@ -184,6 +185,8 @@ protected:
 	float InteractSearchRadius = 200.f;
 
 	bool bIsFlying = false;
+	TArray<TWeakObjectPtr<ABlockBase>> DroppedPlatforms;
+	float DropThroughUntil = 0.f;
 	TWeakObjectPtr<AActor> HeldInteractionActor;
 	TWeakObjectPtr<AActor> TappedInteractionActor;
 	float InteractionHoldStartedAt = 0.f;

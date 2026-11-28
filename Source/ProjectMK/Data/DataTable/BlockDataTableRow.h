@@ -38,6 +38,12 @@ struct FBlockDataTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bHasCollision = true;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool bIsOneWayPlatform = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1", ClampMax = "16"))
+	float PlatformHeight = 16.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TSoftObjectPtr<UPaperSprite> TileSprite;
 

@@ -30,7 +30,7 @@ struct FMineSurfaceRise
 	GENERATED_BODY()
 
 	FMineSurfaceRise() = default;
-	FMineSurfaceRise(int32 InStart, int32 InWidth, int32 InHeight) : StartColumnOffset(InStart), WidthInBlocks(InWidth), HeightInBlocks(InHeight) {}
+	FMineSurfaceRise(int32 InStart, int32 InWidth, int32 InHeight, bool bInRockOutcrop = false) : StartColumnOffset(InStart), WidthInBlocks(InWidth), HeightInBlocks(InHeight), bRockOutcrop(bInRockOutcrop) {}
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	int32 StartColumnOffset = 8;
@@ -40,6 +40,9 @@ struct FMineSurfaceRise
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, meta = (ClampMin = "1", ClampMax = "3"))
 	int32 HeightInBlocks = 2;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
+	bool bRockOutcrop = false;
 };
 
 /** 절차형 채굴 지형 생성 조정값 */
@@ -73,7 +76,7 @@ struct FMineableLevelGenerationSettings
 	int32 SurfaceReliefHeight = 2;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Surface")
-	TArray<FMineSurfaceRise> SurfaceRises = { FMineSurfaceRise(8, 18, 2), FMineSurfaceRise(34, 12, 1), FMineSurfaceRise(88, 28, 2) };
+	TArray<FMineSurfaceRise> SurfaceRises = { FMineSurfaceRise(8, 18, 2), FMineSurfaceRise(34, 12, 1), FMineSurfaceRise(88, 28, 2, true) };
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Decoration")
 	bool bGenerateDecorations = true;

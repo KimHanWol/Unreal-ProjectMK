@@ -81,14 +81,15 @@ struct FTownFacilitySettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bEnabled = true;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> ElevatorDepths = { 32, 72 };
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 RailFactoryUnlockDepth = 48;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 HouseAColumn = 54;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 HouseBColumn = 62;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 HouseAColumn = 46;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 HouseBColumn = 55;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 ElevatorColumn = 94;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 RailFactoryColumn = 108;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> VillageBackdropColumns = {46, 54, 62, 70, 78};
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1")) float ShopWidthInBlocks = 4.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> VillageBackdropColumns = {42, 50, 58, 66, 74};
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> IndustrialBackdropColumns = {100, 110};
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> ForestryBackdropColumns = {5,19};
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 VillageNoticeColumn = 66;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 VillageNoticeColumn = 62;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0", ClampMax = "1")) float QuestOfferChance = 0.25f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0")) int32 MinimumSmallTalkCount = 2;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0")) int32 ConversationRollCooldownSeconds = 60;
@@ -129,9 +130,9 @@ struct FForestrySettings
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bEnabled = true;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> Columns = { 5, 13, 21 };
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> Columns = { 5, 12, 19 };
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 YardStartColumn = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 YardEndColumn = 35;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 YardEndColumn = 32;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0", ClampMax = "3")) int32 PlatformHeight = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1")) int32 RegrowSeconds = 90;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1")) int32 GrowthStageSeconds = 25;

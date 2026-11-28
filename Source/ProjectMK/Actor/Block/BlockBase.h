@@ -99,7 +99,8 @@ public:
 	bool IsCushioned() const;
 	bool IsSupportAnchor();
 	bool IsClimbableSupport() const;
-	void UpdateSupportTopCollision(float FeetHeight, bool bClimbing);
+	float GetSupportSurfaceZ() const;
+	void UpdateSupportTopCollision(float FeetHeight, bool bDroppingThrough);
 
 	UFUNCTION(BlueprintImplementableEvent)
 	void BP_EnableDebugState(int32 Count);
@@ -170,6 +171,8 @@ private:
 	int32 TerrainBlendPriority = 0;
 
 	bool bUseTerrainEdges = false;
+	bool bHasSupportPlatform = false;
+	float SupportSurfaceHeight = 16.f;
 
 	UPROPERTY(Transient)
 	bool bIsMining = false;
