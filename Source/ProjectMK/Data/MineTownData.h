@@ -85,7 +85,7 @@ struct FTownFacilitySettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 HouseBColumn = 55;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 ElevatorColumn = 94;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 RailFactoryColumn = 108;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1")) float ShopWidthInBlocks = 4.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "1")) float ShopWidthInBlocks = 6.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> VillageBackdropColumns = {42, 50, 58, 66, 74};
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> IndustrialBackdropColumns = {100, 110};
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> ForestryBackdropColumns = {5,19};

@@ -1958,8 +1958,9 @@ void ULevelManagerSubsystem::RegenerateMineableBlocks(int32 GenerationSeed)
 	}
 
 	OnGenerateFinished();
-	GenerateMineDecorations(GenerationSettings);
 	GetWorld()->GetSubsystem<UTownProgressSubsystem>()->GenerateFacilities();
+	GenerateSurfacePlatforms(GenerationSettings);
+	GenerateMineDecorations(GenerationSettings);
 	GenerateBuriedChests(GenerationSettings);
 	GetWorld()->GetSubsystem<UForestrySubsystem>()->GenerateTrees();
 	if (bDeferringTerrainEdges)
@@ -2170,6 +2171,38 @@ void ULevelManagerSubsystem::UpdateWorldBackgrounds(const FMineableLevelGenerati
 	}
 }
 
+void ULevelManagerSubsystem::GenerateSurfacePlatforms(const FMineableLevelGenerationSettings& Settings)
+{
+	UDataManager* Data = UDataManager::Get(this);
+	const int32 EndColumn = Settings.StartColumn + FMath::Clamp(Settings.WidthInBlocks,16,512);
+	for (int32 RunStart = Settings.StartColumn; RunStart < EndColumn;)
+	{
+		const int32 Floor = GetSurfaceRow(RunStart);
+		int32 RunEnd = RunStart + 1;
+		while (RunEnd < EndColumn && GetSurfaceRow(RunEnd) == Floor) { ++RunEnd; }
+		for (int32 X = RunStart; X < RunEnd; ++X)
+		{
+			const int32 ModuleStart = RunStart + (X-RunStart)/3*3;
+			const int32 ModuleWidth = FMath::Min(3,RunEnd-ModuleStart);
+			const int32 Part = X-ModuleStart;
+			const FName Key = ModuleWidth == 1 ? TEXT("FacilityDeckSingle") : (Part == 0 ? TEXT("FacilityDeckLeft") : (Part == ModuleWidth-1 ? TEXT("FacilityDeckRight") : TEXT("FacilityDeck")));
+			const auto* Row = Data->GetBlockDataTableRow(Key);
+			if (Row == nullptr) { continue; }
+			const FVector Center((X+0.5f)*BLOCK_SIZE,-20.f,-(Floor+0.5f)*BLOCK_SIZE);
+			FActorSpawnParameters Parameters;
+			Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ABlockBase* Platform = GetWorld()->SpawnActor<ABlockBase>(Data->GetBlueprintClass(EBlueprintClassType::BlockBase),Center,FRotator::ZeroRotator,Parameters);
+			if (Platform == nullptr) { continue; }
+			FBlockTileData Tile;
+			Tile.TileSetIndex=Row->TileIndex; Tile.TileSize=FIntPoint(16,16); Tile.WorldLocation=Center;
+			Platform->InitializeBlock(Tile);
+			SurfacePlatforms.Add(X,Platform);
+		}
+		RunStart = RunEnd;
+	}
+	for (TActorIterator<AShopActor> It(GetWorld()); It; ++It) { if (It->GetOwner() != nullptr) { It->InitializeShop(FIntPoint(16,16)); } }
+}
+
 void ULevelManagerSubsystem::GenerateMineDecorations(const FMineableLevelGenerationSettings& Settings)
 {
 	const UVisualStyleDataAsset* Style = UDataManager::Get(this)->GetVisualStyleDataAsset();
@@ -2200,7 +2233,6 @@ void ULevelManagerSubsystem::GenerateMineDecorations(const FMineableLevelGenerat
 		{
 			if (FMath::Abs(Existing.Key.X - Floor.X) < 3 && FMath::Abs(Existing.Key.Y - Floor.Y) < 3) { return false; }
 		}
-		if (Kind != TEXT("SupplyCrates")) { PrepareSurfacePlatform(Floor, HalfWidth); }
 		Ground = Kind != TEXT("SupplyCrates") && Floor.Y <= UDataManager::Get(this)->GetGameSettingDataAsset()->SurfaceBlockPositionY ? GetSurfacePlatformAtColumn(Floor.X) : GetBlockAtPosition(FVector2D(Floor));
 		if (Ground == nullptr) { return false; }
 		if (Kind == TEXT("SupplyCrates"))
@@ -2230,8 +2262,6 @@ void ULevelManagerSubsystem::GenerateMineDecorations(const FMineableLevelGenerat
 	};
 	const int32 End = Settings.StartColumn + FMath::Clamp(Settings.WidthInBlocks, 16, 512);
 	const int32 ShopColumn = FMath::Clamp(Settings.ShopColumn, Settings.StartColumn + 4, End - 5);
-	PrepareSurfacePlatform(FIntPoint(ShopColumn, GetSurfaceRow(ShopColumn)), FMath::CeilToInt(UDataManager::Get(this)->GetGameSettingDataAsset()->TownFacilities.ShopWidthInBlocks * 0.5f));
-	for (TActorIterator<AShopActor> It(GetWorld()); It; ++It) { if (It->GetOwner() != nullptr) { It->InitializeShop(FIntPoint(16,16)); } }
 	for (const auto& Feature : { TPair<FName, int32>(TEXT("LanternPost"), ProtectedSpawnColumn - 3),
 		TPair<FName, int32>(TEXT("Minecart"), ProtectedSpawnColumn + 4), TPair<FName, int32>(TEXT("SupplyCrates"), ShopColumn + 6),
 		TPair<FName, int32>(TEXT("MineEntrance"), ProtectedSpawnColumn - 8) })
@@ -3773,44 +3803,21 @@ FVector ULevelManagerSubsystem::PrepareFacilitySite(int32 Column, int32 HalfWidt
 	{
 		const int32 PreviousFloor = GetSurfaceRow(X);
 		const bool bRock = Depth > 0 || (Floor < Settings->SurfaceBlockPositionY && Settings->MineableLevelGeneration.SurfaceRises.ContainsByPredicate([&](const auto& Rise) { const int32 Offset=X-Settings->MineableLevelGeneration.StartColumn; return Rise.bRockOutcrop && Offset>=Rise.StartColumnOffset && Offset<Rise.StartColumnOffset+Rise.WidthInBlocks; }));
-		for (int32 Y = FMath::Min(Floor-Height-1,PreviousFloor); Y <= FMath::Max(Floor,PreviousFloor); ++Y)
+		const int32 FirstRow = Depth > 0 ? Floor-Height-1 : FMath::Min(Floor-Height-1,PreviousFloor);
+		const int32 LastRow = Depth > 0 ? Floor : FMath::Max(Floor,PreviousFloor);
+		for (int32 Y = FirstRow; Y <= LastRow; ++Y)
 		{
 			ABlockBase* Existing = GetBlockAtPosition(FVector2D(X,Y));
 			if (Existing != nullptr) { Existing->SetItemDropEnabled(false); Existing->Destroy(); BlockList.Remove(Existing); BlockActorMap.Remove(FVector2D(X,Y)); }
 			if (Y >= Floor)
 			{
-				const FName Key = Y == Floor ? (bRock ? FName(TEXT("SurfaceFoundation")) : Settings->MineableLevelGeneration.SurfaceBlockKey) : FName(TEXT("Dirt"));
+				const FName Key = bRock ? FName(TEXT("SurfaceFoundation")) : (Y == Floor ? Settings->MineableLevelGeneration.SurfaceBlockKey : FName(TEXT("Dirt")));
 				SpawnTileActor(FIntPoint(X,Y),Data->GetBlockDataTableRow(Key)->TileIndex,Data->GetBlueprintClass(EBlueprintClassType::BlockBase));
 			}
 		}
 		if (Depth == 0) { SurfaceRows.Add(X,Floor); }
 	}
-	if (Depth == 0) { PrepareSurfacePlatform(FIntPoint(Column,Floor),HalfWidth); }
 	return FVector((Column+0.5f)*BLOCK_SIZE,-20.f,-Floor*BLOCK_SIZE);
-}
-
-void ULevelManagerSubsystem::PrepareSurfacePlatform(const FIntPoint& Floor, int32 HalfWidth)
-{
-	UDataManager* Data = UDataManager::Get(this);
-	if (Floor.Y > Data->GetGameSettingDataAsset()->SurfaceBlockPositionY) { return; }
-	for (int32 X=Floor.X-HalfWidth;X<=Floor.X+HalfWidth;++X)
-	{
-		const FName Key = HalfWidth == 0 ? TEXT("FacilityDeckSingle") : (X==Floor.X-HalfWidth ? TEXT("FacilityDeckLeft") : (X==Floor.X+HalfWidth ? TEXT("FacilityDeckRight") : TEXT("FacilityDeck")));
-		const auto* Row = Data->GetBlockDataTableRow(Key);
-		if (Row == nullptr) { continue; }
-		ABlockBase* Existing = GetSurfacePlatformAtColumn(X);
-		if (Existing != nullptr && FMath::IsNearlyEqual(Existing->GetSupportSurfaceZ(),-Floor.Y*BLOCK_SIZE)) { continue; }
-		if (Existing != nullptr) { Existing->Destroy(); }
-		const FVector Center((X+0.5f)*BLOCK_SIZE,-20.f,-(Floor.Y+0.5f)*BLOCK_SIZE);
-		FActorSpawnParameters Parameters;
-		Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ABlockBase* Platform = GetWorld()->SpawnActor<ABlockBase>(Data->GetBlueprintClass(EBlueprintClassType::BlockBase),Center,FRotator::ZeroRotator,Parameters);
-		if (Platform == nullptr) { continue; }
-		FBlockTileData Tile;
-		Tile.TileSetIndex=Row->TileIndex; Tile.TileSize=FIntPoint(16,16); Tile.WorldLocation=Center;
-		Platform->InitializeBlock(Tile);
-		SurfacePlatforms.Add(X,Platform);
-	}
 }
 
 ABlockBase* ULevelManagerSubsystem::GetSurfacePlatformAtColumn(int32 Column) const

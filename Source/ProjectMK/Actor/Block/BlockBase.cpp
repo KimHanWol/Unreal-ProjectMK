@@ -332,7 +332,7 @@ void ABlockBase::InitializeBlock(FBlockTileData InBlockTileData)
 				SupportTopCollision->SetBoxExtent(FVector(8.f, 10.f, 0.5f));
 				SupportTopCollision->SetRelativeLocation(FVector(0.f, 0.f, SupportSurfaceHeight - BlockTileData.TileSize.Y * 0.5f - 0.5f));
 				SupportTopCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-				SupportTopCollision->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+				SupportTopCollision->SetCollisionResponseToChannel(ECC_Visibility,BlockDataTableRow->bHasCollision ? ECR_Block : ECR_Ignore);
 				SupportTopCollision->RegisterComponent();
 			}
 			PaperSpriteComponent->SetRelativeLocation(FVector(0.f, -26.f, 0.f));

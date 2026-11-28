@@ -53,7 +53,7 @@ for name in fixed_names:
                bUseTerrainEdges=False)
 for row in rows:
     if row['Name']=='TreeTrunk': row['BlockDurability']=600
-    if row['Name']=='Shop': row['TileSprite']='/Game/Asset/WorldArtV3/S_Shop.S_Shop'
+    if row['Name']=='Shop': row['TileSprite']='/Game/Asset/MineExpansionV1/S_Shop.S_Shop'
 assert unreal.DataTableFunctionLibrary.fill_data_table_from_json_string(table, json.dumps(rows,ensure_ascii=False))
 unreal.EditorAssetLibrary.save_loaded_asset(table, False)
 
@@ -72,7 +72,7 @@ forestry.set_editor_property('columns', [5,12,19])
 forestry.set_editor_property('yard_end_column', 32)
 settings.set_editor_property('forestry', forestry)
 town = settings.get_editor_property('town_facilities')
-for key, value in dict(house_a_column=46, house_b_column=55, village_notice_column=62, village_backdrop_columns=[42,50,58,66,74], shop_width_in_blocks=4.0).items():
+for key, value in dict(house_a_column=46, house_b_column=55, village_notice_column=62, village_backdrop_columns=[42,50,58,66,74], shop_width_in_blocks=6.0).items():
     town.set_editor_property(key, value)
 settings.set_editor_property('town_facilities', town)
 generation = settings.get_editor_property('mineable_level_generation')

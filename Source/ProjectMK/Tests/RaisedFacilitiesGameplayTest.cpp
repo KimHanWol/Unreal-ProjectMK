@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "PaperSprite.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "ProjectMK/AbilitySystem/AttributeSet/AttributeSet_Block.h"
 #include "ProjectMK/AbilitySystem/AttributeSet/AttributeSet_Character.h"
@@ -38,11 +39,45 @@ namespace
 				USaveGameSubsystem::Get(World)->StartPlaytestSession();
 				SavedGeneration = Settings->MineableLevelGeneration;
 				auto& Generation = Settings->MineableLevelGeneration;
-				Generation.StartColumn=0; Generation.WidthInBlocks=128; Generation.DepthInBlocks=24;
+				Generation.StartColumn=0; Generation.WidthInBlocks=128; Generation.DepthInBlocks=96;
 				Generation.FallingStructureCount=0; Generation.EmptyBlockRatio=0; Generation.RockBlockRatio=0;
 				Generation.bGenerateDecorations=false; Generation.BuriedChestMaxCount=0;
 				Player->SetActorLocation(FVector(40.5f*16,-20,200));
 				Level->RegenerateMineableBlocks(1637);
+				const auto* ShopRow = Data->GetBlockDataTableRow(TEXT("Shop"));
+				UPaperSprite* ShopSprite = ShopRow != nullptr ? ShopRow->TileSprite.LoadSynchronous() : nullptr;
+				if (Test->TestNotNull(TEXT("The intended roofed shop sprite exists"),ShopSprite))
+				{
+					Test->TestEqual(TEXT("Shop art never reverts to the old stall"),ShopSprite->GetPathName(),FString(TEXT("/Game/Asset/MineExpansionV1/S_Shop.S_Shop")));
+					Test->TestTrue(TEXT("The shop uses its native pixel density"),FMath::IsNearlyEqual(ShopSprite->GetSourceSize().X/ShopSprite->GetPixelsPerUnrealUnit(),Settings->TownFacilities.ShopWidthInBlocks*16.f));
+				}
+				for (int32 X=Generation.StartColumn;X<Generation.StartColumn+Generation.WidthInBlocks;++X)
+				{
+					const auto* Deck = Level->GetSurfacePlatformAtColumn(X);
+					Test->TestTrue(TEXT("A fixed-size deck covers every surface column including open paths"),Deck && FMath::IsNearlyEqual(Deck->GetSupportSurfaceZ(),-Level->GetSurfaceRow(X)*16.f));
+				}
+				const int32 ElevatorColumn = Generation.StartColumn+Settings->TownFacilities.ElevatorColumn;
+				const int32 SurfaceRow = Settings->SurfaceBlockPositionY;
+				Test->TestNotNull(TEXT("Terrain directly below the surface elevator is preserved"),Level->GetBlockAtPosition(FVector2D(ElevatorColumn,SurfaceRow+8)));
+				Test->TestNotNull(TEXT("Terrain between underground stations is not excavated into a shaft"),Level->GetBlockAtPosition(FVector2D(ElevatorColumn,SurfaceRow+40)));
+				for (int32 Depth : Settings->TownFacilities.ElevatorDepths)
+				{
+					if (Depth>=Generation.DepthInBlocks-6) { continue; }
+					const auto* StationFloor = Level->GetBlockAtPosition(FVector2D(ElevatorColumn,SurfaceRow+Depth+1));
+					Test->TestTrue(TEXT("Each underground station retains its own intact rock floor"),StationFloor && StationFloor->GetTileIndex()==Data->GetBlockDataTableRow(TEXT("SurfaceFoundation"))->TileIndex);
+				}
+				for (const auto& Rise : Generation.SurfaceRises)
+				{
+					if (!Rise.bRockOutcrop) { continue; }
+					for (int32 X=Generation.StartColumn+Rise.StartColumnOffset;X<Generation.StartColumn+Rise.StartColumnOffset+Rise.WidthInBlocks;++X)
+					{
+						for (int32 Y=Level->GetSurfaceRow(X);Y<=SurfaceRow+1;++Y)
+						{
+							const auto* Rock = Level->GetBlockAtPosition(FVector2D(X,Y));
+							Test->TestTrue(TEXT("The entire industrial outcrop remains rock without dirt seams or empty shafts"),Rock && Rock->GetTileIndex()==Data->GetBlockDataTableRow(TEXT("SurfaceFoundation"))->TileIndex);
+						}
+					}
+				}
 				auto* Forest = World->GetSubsystem<UForestrySubsystem>();
 				if (!Test->TestEqual(TEXT("Three raised tree plots are generated"),Forest->GetTrees().Num(),3)) { return Finish(Settings); }
 				const auto& Tree = Forest->GetTrees()[0];
@@ -100,11 +135,14 @@ namespace
 				Test->TestFalse(TEXT("The planter does not block the ground walking route"),Sweep.bBlockingHit);
 				const int32 TestColumn=37;
 				const int32 Floor=Level->GetSurfaceRow(TestColumn);
-				Level->PrepareSurfacePlatform(FIntPoint(TestColumn,Floor),1);
 				auto* Deck=Level->GetSurfacePlatformAtColumn(TestColumn);
 				if (auto* Soil=Level->GetBlockAtPosition(FVector2D(TestColumn,Floor))) { Soil->SetItemDropEnabled(false); Soil->Destroy(); }
 				Test->TestTrue(TEXT("The deck is flush with the soil surface"),Deck && FMath::IsNearlyEqual(Deck->GetSupportSurfaceZ(),-Floor*16.f));
 				Ground=-Floor*16.f;
+				FHitResult DrillTrace;
+				const FVector DrillOrigin((TestColumn+.5f)*16,-20,Ground+4);
+				World->LineTraceSingleByChannel(DrillTrace,DrillOrigin,DrillOrigin-FVector(0,0,12),ECC_Visibility);
+				Test->TestTrue(TEXT("The background deck never blocks drilling after the covering soil is mined"),DrillTrace.GetActor()!=Deck);
 				Movement->SetMovementMode(MOVE_Falling); Movement->Velocity=FVector::ZeroVector;
 				Player->SetActorLocation(FVector((TestColumn+.5f)*16,-20,Ground+HalfHeight+3));
 				ChangedAt=World->GetTimeSeconds(); ++Step; return false;

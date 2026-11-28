@@ -165,7 +165,6 @@ public:
 	bool TryPlaceStorageChest(FName ItemKey, const FVector& WorldLocation);
 	AStorageChestActor* SpawnMountedStorageChest(FName ItemKey, AMineCartActor* Cart);
 	FVector PrepareFacilitySite(int32 Column, int32 HalfWidth, int32 Height, int32 Depth);
-	void PrepareSurfacePlatform(const FIntPoint& Floor, int32 HalfWidth);
 	ABlockBase* GetSurfacePlatformAtColumn(int32 Column) const;
 	void AttachStorageChestBlock(AStorageChestActor* Chest);
 	void ReleaseStorageChestBlock(ABlockBase* Block);
@@ -183,6 +182,7 @@ private:
 
 	void BuildTerrainLayout(UDataManager* DataManager, const FMineableLevelGenerationSettings& Settings, int32 Seed);
 	void UpdateWorldBackgrounds(const FMineableLevelGenerationSettings& Settings);
+	void GenerateSurfacePlatforms(const FMineableLevelGenerationSettings& Settings);
 	void GenerateMineDecorations(const FMineableLevelGenerationSettings& Settings);
 	void GenerateBuriedChests(const FMineableLevelGenerationSettings& Settings);
 	AStorageChestActor* SpawnStorageChest(const FStorageChestSaveData& Data);

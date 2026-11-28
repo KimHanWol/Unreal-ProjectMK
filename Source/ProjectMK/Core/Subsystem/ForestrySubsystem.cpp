@@ -230,14 +230,8 @@ void UForestrySubsystem::GenerateYardScenery()
 		YardScenery.Add(Actor); return Actor;
 	};
 	Place(TEXT("LumberyardEnclosure"),Settings->Forestry.YardStartColumn+11.5f,-10.f,0.f);
-	const int32 ShedColumn = Settings->MineableLevelGeneration.StartColumn + Settings->Forestry.YardEndColumn - 7;
-	Level->PrepareSurfacePlatform(FIntPoint(ShedColumn,Level->GetSurfaceRow(ShedColumn)),4);
 	Place(TEXT("Lumberyard"),Settings->Forestry.YardEndColumn-7.f,-52.f,0.f);
-	const int32 LeftLampColumn = Settings->MineableLevelGeneration.StartColumn+Settings->Forestry.YardStartColumn+1;
-	Level->PrepareSurfacePlatform(FIntPoint(LeftLampColumn,Level->GetSurfaceRow(LeftLampColumn)),0);
 	Place(TEXT("LanternPost"),Settings->Forestry.YardStartColumn+1.f,-52.f,0.f);
-	const int32 RightLampColumn = Settings->MineableLevelGeneration.StartColumn+Settings->Forestry.YardEndColumn-1;
-	Level->PrepareSurfacePlatform(FIntPoint(RightLampColumn,Level->GetSurfaceRow(RightLampColumn)),0);
 	Place(TEXT("LanternPost"),Settings->Forestry.YardEndColumn-1.f,-52.f,0.f);
 	for (int32 Index = 0; Index < Trees.Num(); ++Index)
 	{
